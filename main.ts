@@ -1,48 +1,49 @@
-// Entrypoint for "29 November 2026: The World in One Image".
+// Entrypoint for "Sunday 29 November 2026: The World in One Day".
 //
-// The poster is drawn in advance by build_poster.py and committed beside
-// this file as entry.png. The grading sandbox has no Python imaging stack,
-// so this program never redraws anything: it checks the committed PNG
-// (signature, dimensions, size cap) and copies it byte-for-byte into the
-// output directory. Node standard library only; no network.
+// The broadsheet poster is drawn ahead of time by build_poster.py and
+// committed next to this file as entry.png. The grading sandbox has no
+// Python imaging stack, so this program never redraws anything: it checks
+// the committed PNG (signature, dimensions, size cap) and copies it
+// byte-for-byte into the output directory. Node standard library only;
+// no network access.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LIMIT_BYTES = 1024 * 1024; // entries must stay under 1 MiB
-const LIMIT_EDGE = 1024; // and within 1024x1024
+const MAX_BYTES = 1024 * 1024; // entries must stay under 1 MiB
+const MAX_EDGE = 1024; // and within 1024x1024
 
-function stop(why) {
+function fail(why) {
   console.error("entry.png rejected: " + why);
   process.exit(1);
 }
 
-const homeDir = dirname(fileURLToPath(import.meta.url));
-const posterPath = resolve(homeDir, "entry.png");
-if (!existsSync(posterPath)) stop("entry.png is missing next to main.ts");
+const here = dirname(fileURLToPath(import.meta.url));
+const posterPath = resolve(here, "entry.png");
+if (!existsSync(posterPath)) fail("entry.png is missing next to main.ts");
 
-const bytes = readFileSync(posterPath);
-if (bytes.length === 0 || bytes.length >= LIMIT_BYTES) {
-  stop(`size ${bytes.length} is outside 1..${LIMIT_BYTES - 1}`);
+const data = readFileSync(posterPath);
+if (data.length === 0 || data.length >= MAX_BYTES) {
+  fail(`size ${data.length} is outside 1..${MAX_BYTES - 1}`);
 }
 
-const magic = [137, 80, 78, 71, 13, 10, 26, 10];
-for (let i = 0; i < magic.length; i += 1) {
-  if (bytes[i] !== magic[i]) stop("first 8 bytes are not the PNG signature");
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+for (let i = 0; i < PNG_MAGIC.length; i += 1) {
+  if (data[i] !== PNG_MAGIC[i]) fail("first 8 bytes are not the PNG signature");
 }
 
-if (bytes.toString("latin1", 12, 16) !== "IHDR") stop("no IHDR chunk at offset 12");
-const w = bytes.readUInt32BE(16);
-const h = bytes.readUInt32BE(20);
-if (w < 1 || h < 1 || w > LIMIT_EDGE || h > LIMIT_EDGE) {
-  stop(`dimensions ${w}x${h} exceed ${LIMIT_EDGE}x${LIMIT_EDGE}`);
+if (data.toString("latin1", 12, 16) !== "IHDR") fail("no IHDR chunk at offset 12");
+const width = data.readUInt32BE(16);
+const height = data.readUInt32BE(20);
+if (width < 1 || height < 1 || width > MAX_EDGE || height > MAX_EDGE) {
+  fail(`dimensions ${width}x${height} exceed ${MAX_EDGE}x${MAX_EDGE}`);
 }
 
-const targetDir = process.env.MAKEFUN_OUTPUT_DIR || homeDir;
-mkdirSync(targetDir, { recursive: true });
-const targetPath = join(targetDir, "entry.png");
-copyFileSync(posterPath, targetPath);
+const outDir = process.env.MAKEFUN_OUTPUT_DIR || here;
+mkdirSync(outDir, { recursive: true });
+const outPath = join(outDir, "entry.png");
+copyFileSync(posterPath, outPath);
 
-if (statSync(targetPath).size !== bytes.length) stop("copied file size differs");
-console.log(`entry.png ${w}x${h}, ${bytes.length} bytes -> ${targetPath}`);
+if (statSync(outPath).size !== data.length) fail("copied file size differs");
+console.log(`entry.png ${width}x${height}, ${data.length} bytes -> ${outPath}`);
